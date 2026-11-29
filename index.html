@@ -14,7 +14,7 @@
    LAYOUT: game fills the screen, touch controls float below */
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:#1c0f0b;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:#1c0f0b;overflow:hidden;touch-action:manipulation;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{font:16px/1.4 Georgia,serif;color:#ffe9c7}
 #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #frame{--reserve:28px;width:min(calc(100vw - 16px),calc((100vh - var(--reserve)) * 16 / 9));width:min(calc(100vw - 16px),calc((100dvh - var(--reserve)) * 16 / 9));max-width:100%;border:6px solid #6b3a1f;border-radius:10px;box-shadow:0 0 0 3px #2a140a,0 18px 50px rgba(0,0,0,.6);line-height:0;background:#000}
@@ -31,11 +31,11 @@ canvas{display:block;border-radius:4px;width:100%;height:auto;aspect-ratio:16/9;
 #mute:focus-visible{outline:3px solid #ffb347}
 #nf{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,8,4,.55);z-index:5;padding:16px}
 #nf[hidden]{display:none}
-#nf .card{width:min(340px,100%);background:#3a1d10;border:4px solid #c98a4b;border-radius:14px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.6);text-align:center}
+#nf .card{width:min(340px,100%);max-height:calc(100dvh - 24px);overflow:auto;background:#3a1d10;border:4px solid #c98a4b;border-radius:14px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.6);text-align:center}
 #nf h2{margin:0 0 4px;font:28px Rye,Georgia,serif;color:#ffb347}
 #nf p{margin:0 0 14px;color:#ffe9c7}
 #nf label{display:block;text-align:left;font-size:14px;color:#e9c9a0;margin-bottom:6px}
-#nm{width:100%;font:22px Rye,Georgia,serif;letter-spacing:2px;text-transform:uppercase;padding:10px 12px;border-radius:8px;border:2px solid #c98a4b;background:#fff3de;color:#2a120a}
+#nm{width:100%;font:22px Rye,Georgia,serif;font-size:max(22px,16px);touch-action:manipulation;letter-spacing:2px;text-transform:uppercase;padding:10px 12px;border-radius:8px;border:2px solid #c98a4b;background:#fff3de;color:#2a120a}
 #nm:focus{outline:3px solid #ffb347;outline-offset:1px}
 #nf .row{display:flex;gap:10px;margin-top:14px}
 #nf button{flex:1;min-height:48px;border-radius:10px;border:0;font:18px Rye,Georgia,serif;cursor:pointer}
@@ -164,6 +164,13 @@ pad.addEventListener('pointermove',e=>{if(input.left||input.right)padSet(e)});
 fb.addEventListener('pointerdown',e=>{e.preventDefault();try{fb.setPointerCapture(e.pointerId)}catch(_){}fb.classList.add('on');press()});
 ['pointerup','pointercancel','lostpointercapture'].forEach(t=>fb.addEventListener(t,()=>{fb.classList.remove('on');input.flap=false}));
 document.addEventListener('contextmenu',e=>e.preventDefault());
+// iPhone Safari: block double-tap zoom and pinch zoom (it ignores touch-action and user-scalable)
+const zoomSafe=t=>t&&t.closest&&t.closest('#nf,#mute');
+document.addEventListener('touchend',e=>{if(!zoomSafe(e.target))e.preventDefault()},{passive:false});
+document.addEventListener('touchstart',e=>{if(!zoomSafe(e.target)&&e.touches.length>1)e.preventDefault()},{passive:false});
+['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
+document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+[cvs,pad,fb].forEach(el=>el.addEventListener('touchstart',e=>e.preventDefault(),{passive:false}));
 
 /* ---------- leaderboard ---------- */
 let board=null,boardOk=false,myEntry=null,formOpen=false,myRank=null,savedName='';
@@ -171,8 +178,16 @@ try{savedName=localStorage.getItem('fowlName')||''}catch(e){}
 const nf=document.getElementById('nf'),nm=document.getElementById('nm'),nfMsg=document.getElementById('nfMsg');
 async function loadBoard(){try{const r=await fetch('/api/scores',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(!Array.isArray(d))throw 0;board=d;boardOk=true}catch(e){boardOk=false}}
 loadBoard();
-function openForm(){formOpen=true;input.left=input.right=input.flap=false;document.getElementById('nfScore').textContent=score.toLocaleString();nm.value=savedName;nfMsg.textContent='';nf.hidden=false;setTimeout(()=>{try{nm.focus();nm.select()}catch(e){}},60)}
-function closeForm(){formOpen=false;nf.hidden=true;overT=40;try{nm.blur()}catch(e){}}
+const isTouch=()=>document.body.classList.contains('touch');
+function resetZoom(){
+  const m=document.querySelector('meta[name=viewport]');if(!m)return;
+  const c='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no';
+  m.setAttribute('content',c+',minimum-scale=1');
+  setTimeout(()=>{m.setAttribute('content',c);try{window.scrollTo(0,0)}catch(e){}resize()},60);
+}
+function openForm(){formOpen=true;input.left=input.right=input.flap=false;document.getElementById('nfScore').textContent=score.toLocaleString();nm.value=savedName;nfMsg.textContent='';nf.hidden=false;if(!isTouch())setTimeout(()=>{try{nm.focus();nm.select()}catch(e){}},60)}
+function closeForm(){formOpen=false;nf.hidden=true;overT=40;try{nm.blur()}catch(e){}resetZoom()}
+nm.addEventListener('blur',()=>setTimeout(resetZoom,100));
 nm.addEventListener('input',()=>{const v=nm.value.toUpperCase().replace(/[^A-Z0-9 .'-]/g,'');if(v!==nm.value)nm.value=v});
 document.getElementById('skip').addEventListener('click',closeForm);
 nf.addEventListener('submit',async e=>{
@@ -563,7 +578,7 @@ function draw(){
     txt('Grab their eggs before they hatch. Stay out of the quicksand!',W/2,410,20,'#ffe9c7','center','Georgia');
     txt('Find hot sauce and your chicken breathes fire!',W/2,438,18,'#ffb347','center','Georgia');
     if((tick>>5)%2)txt(document.body.classList.contains('touch')?'TAP TO RIDE':'PRESS SPACE TO RIDE',W/2,470,32,'#ffd35c');
-    txt('Arrows/A-D move · Space/W flap · M mute'+(best?'   ·   Best '+best:'')+'   ·   v2',W/2,515,15,'#e9c9a0','center','Georgia');
+    txt('Arrows/A-D move · Space/W flap · M mute'+(best?'   ·   Best '+best:'')+'   ·   v4',W/2,515,15,'#e9c9a0','center','Georgia');
   }
   if(state==='over'){
     overlay();const tap=document.body.classList.contains('touch')?'TAP TO RIDE AGAIN':'PRESS SPACE TO RIDE AGAIN';
