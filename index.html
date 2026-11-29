@@ -563,7 +563,7 @@ function draw(){
     txt('Grab their eggs before they hatch. Stay out of the quicksand!',W/2,410,20,'#ffe9c7','center','Georgia');
     txt('Find hot sauce and your chicken breathes fire!',W/2,438,18,'#ffb347','center','Georgia');
     if((tick>>5)%2)txt(document.body.classList.contains('touch')?'TAP TO RIDE':'PRESS SPACE TO RIDE',W/2,470,32,'#ffd35c');
-    txt('Arrows/A-D move · Space/W flap · M mute'+(best?'   ·   Best '+best:''),W/2,515,15,'#e9c9a0','center','Georgia');
+    txt('Arrows/A-D move · Space/W flap · M mute'+(best?'   ·   Best '+best:'')+'   ·   v2',W/2,515,15,'#e9c9a0','center','Georgia');
   }
   if(state==='over'){
     overlay();const tap=document.body.classList.contains('touch')?'TAP TO RIDE AGAIN':'PRESS SPACE TO RIDE AGAIN';
