@@ -17,8 +17,10 @@
 html,body{margin:0;height:100%;background:#1c0f0b;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{font:16px/1.4 Georgia,serif;color:#ffe9c7}
 #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-#frame{border:6px solid #6b3a1f;border-radius:10px;box-shadow:0 0 0 3px #2a140a,0 18px 50px rgba(0,0,0,.6);line-height:0;background:#000}
-canvas{display:block;border-radius:4px}
+#frame{--reserve:28px;width:min(calc(100vw - 16px),calc((100vh - var(--reserve)) * 16 / 9));width:min(calc(100vw - 16px),calc((100dvh - var(--reserve)) * 16 / 9));max-width:100%;border:6px solid #6b3a1f;border-radius:10px;box-shadow:0 0 0 3px #2a140a,0 18px 50px rgba(0,0,0,.6);line-height:0;background:#000}
+canvas{display:block;border-radius:4px;width:100%;height:auto;aspect-ratio:16/9;max-width:100%}
+.portrait.touch #frame{--reserve:240px}
+.portrait.touch #wrap{align-items:center;padding-top:calc(60px + env(safe-area-inset-top));padding-bottom:180px}
 #controls{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:flex-end;padding:14px 18px calc(18px + env(safe-area-inset-bottom));pointer-events:none}
 .touch #controls{display:flex}
 #pad{pointer-events:auto;display:flex;width:180px;height:84px;border-radius:42px;background:rgba(255,226,180,.14);border:3px solid rgba(255,226,180,.5);overflow:hidden;touch-action:none}
@@ -57,18 +59,14 @@ const cvs=document.getElementById('c'),ctx=cvs.getContext('2d');
 let S=1,DPR=1;
 function resize(){
   DPR=Math.min(window.devicePixelRatio||1,2);
-  const touch=document.body.classList.contains('touch');
-  const portrait=innerHeight>innerWidth;
-  const availH=innerHeight-(touch&&portrait?150:0)-16;
-  S=Math.min((innerWidth-16)/W,availH/H);
-  cvs.style.width=W*S+'px';cvs.style.height=H*S+'px';
-  cvs.width=Math.round(W*S*DPR);cvs.height=Math.round(H*S*DPR);
-  document.getElementById('wrap').style.alignItems=touch&&portrait?'flex-start':'center';
-  document.getElementById('wrap').style.paddingTop=touch&&portrait?'60px':'';
+  const vw=document.documentElement.clientWidth||innerWidth,vh=(window.visualViewport&&visualViewport.height)||document.documentElement.clientHeight||innerHeight;
+  document.body.classList.toggle('portrait',vh>vw);
+  const w=cvs.getBoundingClientRect().width||Math.min(vw-28,W);
+  S=w/W;cvs.width=Math.max(1,Math.round(W*S*DPR));cvs.height=Math.max(1,Math.round(H*S*DPR));
 }
 if(matchMedia('(pointer:coarse)').matches)document.body.classList.add('touch');
 addEventListener('touchstart',()=>{if(!document.body.classList.contains('touch')){document.body.classList.add('touch');resize();}},{passive:true});
-addEventListener('resize',resize);resize();
+addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,250));addEventListener('load',resize);if(window.visualViewport)visualViewport.addEventListener('resize',resize);if(window.ResizeObserver)new ResizeObserver(()=>resize()).observe(cvs);resize();setTimeout(resize,300);setTimeout(resize,1200);
 
 const STAGES=[
   {name:'Desert Sunset',plats:[{x:220,y:462,w:520,h:40,g:1},{x:-30,y:150,w:210,h:22},{x:780,y:150,w:210,h:22},{x:370,y:228,w:220,h:22},{x:-30,y:332,w:240,h:22},{x:750,y:332,w:240,h:22}],
