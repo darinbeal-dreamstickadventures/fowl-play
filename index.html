@@ -90,8 +90,10 @@ const TIER=[
   {name:'Desperado',max:3.9,acc:.2,flap:5.4,cd:10,chase:.85,above:45,pts:1000,chicken:'#2e2b36',wingC:'#17151c',shirt:'#222228',hat:'#0d0d10',band:'#eeeeee',red:1}
 ];
 const HERO={chicken:'#fff6e2',wingC:'#f1c27d',shirt:'#2f6fd6',hat:'#e0b36e',band:null};
+const BOSSLOOK={chicken:'#8a2a14',wingC:'#4e1608',shirt:'#1b1b20',hat:'#0b0b0e',band:'#d63a2f',red:1},BOSSANGRY={chicken:'#b8200e',wingC:'#6a0e04',shirt:'#1b1b20',hat:'#0b0b0e',band:'#ffd35c',red:1};
 const KILLS=['Yee-haw!','Bawk!','Got \'im!','Giddy-up!','Fried!','Plucked!'];
 
+let boss=null,bossCount=0,nextBossScore=50000;
 let state='title',tick=0,score=0,lives=3,wave=0,nextLife=20000,best=0,overT=0,clearT=0,banner=0,combo=0,buzzT=0,deadT=0,holdT=0,muted=false,shake=0;
 let player,enemies=[],eggs=[],parts=[],texts=[],loose=[],spawns=[],buzz=null,hats=[],tumblers=[],sinker=null,freeze=0,skidT=0,sauces=[],sauceT=0,rush=false,drops=[];
 try{best=+localStorage.getItem('fowlBest')||0}catch(e){}
@@ -118,6 +120,8 @@ const sfx={
   die:()=>tone('sawtooth',420,50,.7,.08),
   hatch:()=>{tone('square',300,600,.08,.06);tone('square',600,300,.1,.06,.1)},
   screech:()=>tone('sawtooth',1100,500,.5,.06),
+  bossRoar:()=>{tone('sawtooth',160,70,.7,.1);tone('square',120,60,.8,.07,.05);tone('sawtooth',900,400,.4,.04,.1)},
+  bossHit:()=>{tone('square',300,120,.2,.1);tone('sine',90,40,.4,.14)},
   wave:()=>{[392,523,659,784].forEach((f,i)=>tone('square',f,f*1.01,.14,.05,i*.12))}
 };
 /* ---------- music: galloping western loop ---------- */
@@ -131,10 +135,11 @@ function musicTick(){
   if(!AC||!musicOn||muted)return;
   if(nextT<AC.currentTime-.2)nextT=AC.currentTime+.05;
   while(nextT<AC.currentTime+.15){
-    const E8=60/ST.bpm/2,k=ST.key,i=step%64,m=MEL[i],r=ROOTS[i>>3]+k,b=i%8;
+    const E8=60/(ST.bpm*(boss?1.22:1))/2,k=ST.key+(boss?-2:0),i=step%64,m=MEL[i],r=ROOTS[i>>3]+k,b=i%8;
     if(m)noteAt(stage===1?'triangle':'square',mf(m+k),nextT,E8*.85,stage===1?.06:.03);
     if(b%2===0)noteAt('triangle',mf(b%4===0?r:r+7),nextT,E8*1.6,.09);
     if(b===0||b===3||b===4||b===7)noteAt('sine',b%4===0?950:700,nextT,.04,.05);
+    if(boss&&b%2===0)noteAt('sine',b%4===0?120:90,nextT,.18,.14);
     nextT+=E8;step++;
   }
 }
@@ -230,12 +235,13 @@ const overGround=e=>e.x>plats[0].x-10&&e.x<plats[0].x+plats[0].w+10;
 /* ---------- effects ---------- */
 function burst(x,y,n,color,type='feather'){for(let i=0;i<n;i++)parts.push({x,y,vx:rnd(-3,3),vy:rnd(-4,1),t:rnd(40,80)|0,max:80,color,type,rot:rnd(0,6),vr:rnd(-.2,.2),s:rnd(3,6)})}
 function say(x,y,txt,color='#ffe9c7',big=0){texts.push({x,y,txt,color,t:70,big})}
-function addScore(n){score+=n;if(score>=nextLife){nextLife+=20000;lives++;say(player.x,player.y-60,'Extra life!','#9ef08a',1);sfx.win()}}
+const MAX_LIVES=5;
+function addScore(n){score+=n;if(score>=nextLife){nextLife+=20000;if(lives<MAX_LIVES){lives++;say(player.x,player.y-60,'Extra life!','#9ef08a',1);sfx.win()}else{score+=2000;say(player.x,player.y-60,'Max lives! +2000','#9ef08a',1)}}}
 
 /* ---------- game flow ---------- */
 function respawn(){Object.assign(player,{x:480,y:426,vx:0,vy:0,dead:false,inv:150,face:1,fire:0})}
 function addSauce(x,y,vy){sauces.push({x,y,vx:0,vy,hw:8,hh:14,life:600,ground:false,wingT:0,walk:0})}
-function startGame(){
+function startGame(){boss=null;bossCount=0;nextBossScore=50000;
   score=0;lives=3;nextLife=20000;enemies=[];eggs=[];parts=[];texts=[];loose=[];spawns=[];buzz=null;shake=0;hats=[];tumblers=[];sinker=null;freeze=0;sauces=[];sauceT=0;rush=false;drops=[];
   player=rider(480,426,'hero');respawn();state='play';startWave(1);startMusic();
 }
@@ -245,11 +251,46 @@ function startWave(n){
   const ns=Math.floor((n-1)/5)%STAGES.length;
   if(ns!==stage||n===1){setStage(ns);if(n>1){stageFade=70;hats=[];sauces=[];if(!player.dead){respawn();player.inv=180}}}
   wave=n;banner=130;combo=0;buzzT=0;buzz=null;clearT=0;
-  const count=Math.min(2+n,9);for(let i=0;i<count;i++)spawns.push({t:60+i*50,kind:pickTier(n)});sfx.wave();
+  const bw=n%10===0;const count=bw?2:Math.min(2+n,9);for(let i=0;i<count;i++)spawns.push({t:60+i*50,kind:pickTier(n)});sfx.wave();
+  if(bw&&!boss)setTimeout(()=>{if(state==='play'&&!boss)spawnBoss()},1600);
 }
 function startRush(){
   rush=true;banner=130;combo=0;buzz=null;clearT=0;sfx.wave();
   const n=12+wave;for(let i=0;i<n;i++)drops.push({t:50+i*28+(Math.random()*20|0)});
+}
+/* ---------- THE BIG CLUCKER: giant chicken boss (every 10th wave, or at big scores) ---------- */
+function spawnBoss(){
+  const hp=8+Math.min(6,bossCount*2);
+  boss={x:Math.random()<.5?-80:W+80,y:120,vx:0,vy:0,hw:70,hh:86,face:1,hp,max:hp,hitT:0,phase:'chase',pt:200,wingT:0,walk:0,ground:false,inv:0,spawn:0,angry:false,t:0};
+  buzz=null;say(480,160,'BOSS FIGHT!','#ff6a4a',1);say(480,205,'THE BIG CLUCKER  ·  stomp it from above!','#ffd35c',1);sting();sfx.bossRoar();shake=12;
+}
+function hitBoss(){const b=boss,p=player;b.hp--;b.hitT=55;p.vy=-7.5;p.vx*=-.5;shake=12;freeze=5;sfx.bossHit();
+  burst(b.x,b.y-60,22,b.angry?BOSSANGRY.chicken:BOSSLOOK.chicken);parts.push({x:b.x,y:b.y-40,vx:0,vy:0,t:22,max:22,color:'#fff4c8',type:'ring',rot:0,vr:0,s:0});
+  addScore(1000);say(b.x,b.y-110,b.hp>0?['BONK! +1000','Right on the noggin! +1000','Bawk-BOOM! +1000'][b.hp%3]:'','#ffd35c',1);
+  if(!b.angry&&b.hp<=b.max/2){b.angry=true;say(480,160,'THE BIG CLUCKER IS MAD!','#ff6a4a',1);sfx.bossRoar()}
+  if(b.hp<=0)defeatBoss()}
+function defeatBoss(){const b=boss;bossCount++;const pts=10000*bossCount;addScore(pts);const gotLife=lives<MAX_LIVES;if(gotLife)lives++;
+  for(let i=0;i<5;i++)burst(b.x+rnd(-60,60),b.y+rnd(-80,40),14,i%2?BOSSLOOK.chicken:'#ffd35c');
+  popHat(b.x,b.y-150,BOSSLOOK,rnd(-2,2),-8);tumblers.push({x:b.x,y:b.y-60,vx:3,vy:-8,rot:0,face:1,L:BOSSLOOK});
+  for(let i=0;i<4;i++)eggs.push({x:b.x+rnd(-40,40),y:b.y-20,vx:rnd(-4,4),vy:rnd(-7,-3),hw:9,hh:11,tier:0,t:900,ground:false,wingT:0,walk:0,gold:1});
+  say(480,170,'THE BIG CLUCKER IS DOWN!','#9ef08a',1);say(480,215,'+'+pts.toLocaleString()+(gotLife?'  ·  extra life':'')+'  ·  grab the golden eggs!','#ffd35c',1);
+  sfx.win();sfx.wave();shake=20;freeze=12;flash=.8;boss=null}
+function updateBoss(){
+  const b=boss,p=player;b.t++;if(b.hitT>0)b.hitT--;b.wingT=(b.t%18)<9?12-(b.t%18):0;
+  const fast=b.angry?1.35:1;
+  if(--b.pt<=0){const order=['chase','windup','chase','eggs'];b.phase=order[(order.indexOf(b.phase)+1)%order.length]||'chase';
+    b.pt={chase:b.angry?150:220,windup:45,dash:55,eggs:110}[b.phase];if(b.phase==='windup'){sfx.bossRoar();say(b.x,b.y-130,'!','#ff6a4a',1)}if(b.phase==='eggs')b.laid=0}
+  const tx=p.dead?W/2:p.x,dx=wdx(b.x,tx);
+  if(b.phase==='chase'){const ty=clamp((p.dead?200:p.y-40),90,QS-130);b.vx+=(Math.sign(dx)*2.6*fast-b.vx)*.04;b.vy+=(ty-b.y)*.0025-b.vy*.05;b.face=b.vx>=0?1:-1}
+  else if(b.phase==='windup'){b.vx*=.85;b.vy*=.85;b.face=Math.sign(dx)||1;b.x+=rnd(-2,2);if(b.pt===1){b.phase='dash';b.pt=55;b.vx=b.face*11*fast;sfx.screech()}}
+  else if(b.phase==='dash'){b.vy*=.9;if(b.pt<=1){b.phase='chase';b.pt=b.angry?150:220}}
+  else if(b.phase==='eggs'){b.vx*=.95;b.vy+=(100-b.y)*.004-b.vy*.06;if(b.pt%30===0&&b.laid<(b.angry?4:3)){b.laid++;eggs.push({x:b.x,y:b.y+40,vx:rnd(-3,3),vy:1,hw:9,hh:11,tier:b.angry?1:0,t:Math.max(260,420-wave*10),ground:false,wingT:0,walk:0});sfx.hatch()}}
+  b.vy=clamp(b.vy,-6,6);b.x+=b.vx;b.y+=b.vy;b.x=((b.x%W)+W)%W;b.y=clamp(b.y,b.hh,QS-b.hh-20);
+  if(!p.dead){const ddx=wdx(p.x,b.x),ddy=b.y-p.y;
+    if(Math.abs(ddx)<p.hw+b.hw-12&&Math.abs(ddy)<p.hh+b.hh-12){
+      if(p.y<b.y-b.hh*.45&&b.hitT<=0)hitBoss();
+      else if(b.hitT<=0){if(p.inv>0){const sd=Math.sign(ddx)||1;p.vx=-sd*6;p.vy=-4}else killPlayer('boss')}
+      else{const sd=Math.sign(ddx)||1;p.vx=-sd*5;p.vy=Math.min(p.vy,-4)}}}
 }
 function killPlayer(why){
   if(player.dead||(player.inv>0&&why!=='sank'))return;
@@ -261,7 +302,7 @@ function killPlayer(why){
     tumblers.push({x:player.x-8*player.face,y:player.y-30,vx:player.face*2.5,vy:-6,rot:0,face:player.face,L:HERO});
     popHat(player.x-8*player.face,player.y-50,HERO,player.face*-1.5,-5);
   }
-  say(player.x,player.y-50,why==='sank'?'Glurp!':why==='buzz'?'Buzzard bait!':why==='zap'?'Fried chicken!':'Bawk?!','#ff9b7a',1);
+  say(player.x,player.y-50,why==='sank'?'Glurp!':why==='buzz'?'Buzzard bait!':why==='zap'?'Fried chicken!':why==='boss'?'Squashed by the Big Clucker!':'Bawk?!','#ff9b7a',1);
 }
 function gameOver(){state='over';overT=60;stopMusic();sadTrombone();myEntry=null;myRank=null;if(score>0&&boardOk)openForm();else loadBoard();if(score>best){best=score;try{localStorage.setItem('fowlBest',best)}catch(e){}}}
 function defeat(e){
@@ -348,9 +389,10 @@ function update(){
   // eggs
   for(let i=eggs.length-1;i>=0;i--){
     const g=eggs[i];move(g,.35);if(g.ground){g.vx*=.9;g.t--}
+    if(g.gold&&g.t<=0){burst(g.x,g.y,6,'#ffd35c','spark');eggs.splice(i,1);continue}
     if(g.y+g.hh>QS+4){burst(g.x,QS,4,'#c8964f','sand');eggs.splice(i,1);continue}
     if(!p.dead&&Math.abs(wdx(p.x,g.x))<p.hw+10&&Math.abs(g.y-p.y)<p.hh+12){
-      combo++;const air=!g.ground,v=(g.rush?500:Math.min(combo,4)*250)+(air?500:0);addScore(v);sfx.egg();
+      combo++;const air=!g.ground,v=g.gold?1000:(g.rush?500:Math.min(combo,4)*250)+(air?500:0);addScore(v);sfx.egg();
       say(g.x,g.y-30,(air?'Nice catch! ':'')+'+'+v,'#fff3a6');burst(g.x,g.y,6,'#fff3d6','spark');eggs.splice(i,1);continue}
     if(g.t<=0){const e=rider(g.x,g.y-26,Math.min(2,g.tier+1));e.vy=-5;enemies.push(e);burst(g.x,g.y,8,'#f6ead2','shell');say(g.x,g.y-40,'Hatched!','#ff9b7a');sfx.hatch();eggs.splice(i,1)}
   }
@@ -375,7 +417,7 @@ function update(){
   // buzzard
   buzzT++;
   const limit=Math.max(1500,2700-wave*120);
-  if(!buzz&&!rush&&buzzT>limit&&enemies.length+eggs.length>0){buzz={x:Math.random()<.5?-40:W+40,y:rnd(80,300),vx:0,vy:0,t:0};buzzT=0;sfx.screech();sting();say(480,90,'BUZZARD!','#ff6a4a',1)}
+  if(!buzz&&!rush&&!boss&&buzzT>limit&&enemies.length+eggs.length>0){buzz={x:Math.random()<.5?-40:W+40,y:rnd(80,300),vx:0,vy:0,t:0};buzzT=0;sfx.screech();sting();say(480,90,'BUZZARD!','#ff6a4a',1)}
   if(buzz){
     const b=buzz;b.t++;
     if(p.dead){b.vy-=.15;b.vx*=.98}else{const dx=wdx(b.x,p.x),dy=p.y-b.y,d=Math.hypot(dx,dy)||1;b.vx+=(dx/d*5.4-b.vx)*.035;b.vy+=(dy/d*5.4-b.vy)*.035}
@@ -387,8 +429,11 @@ function update(){
     }
   }
 
+  // giant chicken boss: score trigger + update
+  if(!boss&&!rush&&!clearT&&wave>=3&&score>=nextBossScore){nextBossScore=score+75000;spawnBoss()}
+  if(boss)updateBoss();
   // wave clear
-  if(!clearT&&!spawns.length&&!drops.length&&!enemies.length&&!eggs.length&&!p.dead){clearT=110;const bonus=wave*1000;addScore(bonus);say(480,200,(rush?'EGG RUSH DONE! +':'WAVE CLEAR! +')+bonus,'#9ef08a',1);sfx.win();buzz=null}
+  if(!clearT&&!boss&&!spawns.length&&!drops.length&&!enemies.length&&!eggs.length&&!p.dead){clearT=110;const bonus=wave*1000;addScore(bonus);say(480,200,(rush?'EGG RUSH DONE! +':'WAVE CLEAR! +')+bonus,'#9ef08a',1);sfx.win();buzz=null}
   // stage effects
   if(stageFade>0)stageFade--;if(flash>0)flash*=.86;
   for(const w of weeds){w.x+=w.v;w.r+=w.v*.06;w.y+=Math.sin(tick*.15+w.v)*1.2;if(w.x>W+60)w.x=-60-Math.random()*300}
@@ -484,6 +529,16 @@ function drawRider(e,L){
   ctx.save();ctx.translate(0,10);ctx.translate(-6,-4);ctx.rotate(wingAngle(e));ctx.fillStyle=L.wingC;ell(-8,0,19,9.5);ctx.fillStyle='rgba(255,255,255,.15)';ell(-6,-3,14,4);ctx.restore();
   ctx.restore();
 }
+function drawBoss(b){
+  for(const off of [0,b.x<120?W:b.x>W-120?-W:null]){if(off===null)continue;
+    ctx.save();ctx.translate(b.x+off,b.y);
+    if(b.phase==='windup'){ctx.translate(rnd(-3,3),rnd(-2,2))}
+    const g=ctx.createRadialGradient(0,-30,10,0,-30,150);g.addColorStop(0,b.angry?'rgba(255,60,30,.35)':'rgba(255,170,60,.22)');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,-30,150,0,7);ctx.fill();
+    if(b.hitT>0&&(tick>>2)%2)ctx.globalAlpha=.4;
+    ctx.scale(2.5,2.5);drawRider({x:0,y:0,face:b.face,ground:false,wingT:b.wingT,walk:0,inv:0,spawn:0,sq:0,st:b.wingT?.6:0},b.angry?BOSSANGRY:BOSSLOOK);
+    ctx.restore()}
+  if(b.phase==='dash'){ctx.strokeStyle='rgba(255,230,180,.5)';ctx.lineWidth=4;for(let i=0;i<5;i++){const y=b.y-60+i*25;ctx.beginPath();ctx.moveTo(b.x-b.face*90,y);ctx.lineTo(b.x-b.face*(150+i*12),y);ctx.stroke()}}
+}
 function drawEntity(e,L){drawRider(e,L);if(e.x<40){const c={...e,x:e.x+W};drawRider(c,L)}else if(e.x>W-40){const c={...e,x:e.x-W};drawRider(c,L)}}
 function drawBuzz(b){
   ctx.save();ctx.translate(b.x,b.y);ctx.scale(b.vx<0?-1:1,1);const f=Math.sin(b.t*.22);
@@ -497,7 +552,7 @@ function drawBuzz(b){
 function drawEgg(g){
   ctx.save();ctx.translate(g.x,g.y);if(g.ground&&g.t<130)ctx.rotate(Math.sin(tick*.6)*.25*(1-g.t/130));
   ctx.fillStyle='rgba(0,0,0,.2)';if(g.ground)ell(0,11,9,2.5);
-  ctx.fillStyle='#fbf1dc';ell(0,0,9.5,11.5);ctx.fillStyle=TIER[g.tier].chicken;ell(-3,-3,1.6,1.6);ell(3,2,1.4,1.4);ell(-1,5,1.2,1.2);
+  ctx.fillStyle=g.gold?'#ffd35c':'#fbf1dc';ell(0,0,9.5,11.5);if(g.gold){ctx.fillStyle='rgba(255,255,255,.6)';ell(-3,-4,2.5,3.5)}ctx.fillStyle=TIER[g.tier].chicken;ell(-3,-3,1.6,1.6);ell(3,2,1.4,1.4);ell(-1,5,1.2,1.2);
   if(g.ground&&g.t<70){ctx.strokeStyle='#5a4030';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-8,-1);ctx.lineTo(-3,2);ctx.lineTo(0,-2);ctx.lineTo(4,2);ctx.lineTo(8,-1);ctx.stroke()}
   ctx.restore();
 }
@@ -529,6 +584,7 @@ function drawStageFx(){
 }
 function txt(s,x,y,size,color,align='center',font='Rye'){ctx.font=size+'px '+font+',Georgia,serif';ctx.textAlign=align;ctx.lineWidth=Math.max(3,size/7);ctx.strokeStyle='#2a120a';ctx.lineJoin='round';ctx.strokeText(s,x,y);ctx.fillStyle=color;ctx.fillText(s,x,y)}
 function drawHUD(){
+  if(boss){const w=360,x=W/2-w/2;ctx.fillStyle='rgba(0,0,0,.55)';rr(x,80,w,16,8);ctx.fillStyle=boss.angry?'#ff5a3c':'#ffb347';rr(x,80,w*Math.max(0,boss.hp)/boss.max,16,8);txt(boss.angry?'THE BIG CLUCKER (MAD!)':'THE BIG CLUCKER',W/2,74,18,'#ffe9c7')}
   txt('SCORE '+score,18,34,22,'#ffe9c7','left');
   if(player&&player.fire>0&&!player.dead){ctx.fillStyle='rgba(0,0,0,.4)';rr(18,46,150,10,5);ctx.fillStyle=player.fire<90&&(tick>>3)%2?'#ffd35c':'#ff6a2a';rr(18,46,150*player.fire/360,10,5);txt('HOT SAUCE',176,56,14,'#ff9a5a','left','Georgia')}txt(rush?'EGG RUSH':'WAVE '+wave,W/2,34,22,'#ffd35c');
   for(let i=0;i<Math.min(lives,6);i++){ctx.save();ctx.translate(W-30-i*34,26);ctx.fillStyle='#e0b36e';ell(0,4,14,3.5);ctx.beginPath();ctx.moveTo(-8,4);ctx.quadraticCurveTo(-9,-8,-4,-8);ctx.lineTo(0,-5);ctx.lineTo(4,-8);ctx.quadraticCurveTo(9,-8,8,4);ctx.fill();ctx.restore()}
@@ -556,6 +612,7 @@ function draw(){
     enemies.forEach(e=>drawEntity(e,TIER[e.kind]));
     if(player&&!player.dead)drawEntity(player,HERO);
     if(buzz)drawBuzz(buzz);
+    if(boss)drawBoss(boss);
     if(sinker){const s=sinker;ctx.save();ctx.beginPath();ctx.rect(0,0,W,QS+3);ctx.clip();
       drawRider({x:s.x+Math.sin(s.t*.5)*3,y:s.y+s.depth,face:s.face,ground:false,wingT:(s.t%10)<5?8:0,walk:0,inv:0,spawn:0},HERO);ctx.restore();drawQS()}
     for(const c of tumblers){ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.rot);ctx.scale(c.face*1.08,1.08);ctx.translate(8,30);drawCowboy(c.L,true);ctx.restore()}
@@ -605,6 +662,7 @@ function draw(){
 let last=performance.now(),acc=0;const STEP=1000/60;
 function frame(now){musicTick();acc+=Math.min(100,now-last);last=now;while(acc>=STEP){update();acc-=STEP}draw();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
+window.__fp={boss:()=>spawnBoss(),get b(){return boss?{hp:boss.hp,phase:boss.phase,x:Math.round(boss.x),y:Math.round(boss.y)}:null},get lives(){return lives},setLives(v){lives=v},addScore:n=>addScore(n),wave:n=>startWave(n),get w(){return wave},get state(){return state},start:()=>startGame(),hit:()=>{if(boss)hitBoss()},get eggs(){return eggs.length},get score(){return score}};
 }
 </script>
 </body>
