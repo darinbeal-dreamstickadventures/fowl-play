@@ -7,6 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rye&display=swap" rel="stylesheet">
 <style>
+#updNote{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);z-index:20;background:#ffb347;color:#2a120a;font:800 14px system-ui,sans-serif;padding:8px 14px;border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:none;white-space:nowrap}
+#updNote[hidden]{display:none}
 /* VOICE: loud, goofy saloon-arcade
    IDEA: a dusty arcade cabinet in a desert saloon
    PICTURE: the game screen itself, framed in wood
@@ -46,6 +48,7 @@ canvas{display:block;border-radius:4px;width:100%;height:auto;aspect-ratio:16/9;
 </style>
 </head>
 <body>
+<div id="updNote" hidden>New version ready · it loads when you start your next game</div>
 <div id="wrap"><div id="frame"><canvas id="c" aria-label="Fowl Play Rodeo game"></canvas></div></div>
 <button id="mute" aria-label="Toggle sound">♪</button>
 <form id="nf" hidden autocomplete="off"><div class="card"><h2>Nice ridin'!</h2><p>You scored <b id="nfScore">0</b>. Post it to the leaderboard.</p>
@@ -206,6 +209,13 @@ nf.addEventListener('submit',async e=>{
 });
 ['pointerdown','touchstart'].forEach(t=>nf.addEventListener(t,e=>e.stopPropagation()));
 
+/* ---------- auto-update: picks up new versions between games, never mid-game ---------- */
+let baseTag=null,updateReady=false;
+async function siteTag(){const r=await fetch(location.pathname||'/',{method:'HEAD',cache:'no-store'});if(!r.ok)return null;return r.headers.get('etag')||r.headers.get('last-modified')}
+async function checkUpdate(){try{const t=await siteTag();if(!t)return;if(!baseTag){baseTag=t;return}if(t!==baseTag&&!updateReady){updateReady=true;if(state==='title')location.reload();else{const u=document.getElementById('updNote');if(u)u.hidden=false}}}catch(e){}}
+checkUpdate();setInterval(checkUpdate,180000);
+setInterval(()=>{const u=document.getElementById('updNote');if(u)u.hidden=!(updateReady&&state!=='play')},700);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 /* ---------- physics ---------- */
 function collide(e,bounce){
   e.ground=false;
@@ -241,7 +251,7 @@ function addScore(n){score+=n;if(score>=nextLife){nextLife+=20000;if(lives<MAX_L
 /* ---------- game flow ---------- */
 function respawn(){Object.assign(player,{x:480,y:426,vx:0,vy:0,dead:false,inv:150,face:1,fire:0})}
 function addSauce(x,y,vy){sauces.push({x,y,vx:0,vy,hw:8,hh:14,life:600,ground:false,wingT:0,walk:0})}
-function startGame(){boss=null;bossCount=0;nextBossScore=50000;
+function startGame(){if(updateReady){location.reload();return}boss=null;bossCount=0;nextBossScore=50000;
   score=0;lives=3;nextLife=20000;enemies=[];eggs=[];parts=[];texts=[];loose=[];spawns=[];buzz=null;shake=0;hats=[];tumblers=[];sinker=null;freeze=0;sauces=[];sauceT=0;rush=false;drops=[];
   player=rider(480,426,'hero');respawn();state='play';startWave(1);startMusic();
 }
